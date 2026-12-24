@@ -52,7 +52,9 @@ internal class FloatingBrowser(
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.START
@@ -138,9 +140,24 @@ internal class FloatingBrowser(
                 true
             } else false
         }
-        // Keep the browser focusable for the address bar/keyboard, but allow taps
-        // outside its bounds to reach the app underneath.
+        // Focus is acquired only while interacting with the browser. When the
+        // user taps outside, release window focus so the underlying app can use IME.
         root.isFocusableInTouchMode = true
+        root.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_OUTSIDE) releaseWindowFocus()
+            false
+        }
+        address.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_DOWN) acquireWindowFocus()
+            false
+        }
+        web.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_DOWN) acquireWindowFocus()
+            false
+        }
+        address.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) acquireWindowFocus()
+        }
         root.setOnKeyListener { _, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
                 if (web.canGoBack()) web.goBack() else close()
@@ -160,8 +177,25 @@ internal class FloatingBrowser(
         if (attached) return
         windowManager.addView(root, lp)
         attached = true
-        root.requestFocus()
         navigate(initialUrl)
+    }
+
+    private fun acquireWindowFocus() {
+        if (!attached) return
+        lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        runCatching { windowManager.updateViewLayout(root, lp) }
+        root.requestFocus()
+    }
+
+    private fun releaseWindowFocus() {
+        if (!attached) return
+        val imm = service.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        imm.hideSoftInputFromWindow(root.windowToken, 0)
+        address.clearFocus()
+        web.clearFocus()
+        root.clearFocus()
+        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        runCatching { windowManager.updateViewLayout(root, lp) }
     }
 
     private fun navigate(raw: String) {
