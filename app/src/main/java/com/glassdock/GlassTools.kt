@@ -28,13 +28,14 @@ internal object GlassTools {
                 override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                     val buffer = result.hardwareBuffer
                     val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
-                    buffer.close()
                     if (bitmap == null) {
+                        buffer.close()
                         Toast.makeText(service, "Gagal memproses screenshot", Toast.LENGTH_SHORT).show()
                         return
                     }
                     saveBitmap(service, bitmap)
                     bitmap.recycle()
+                    buffer.close()
                 }
                 override fun onFailure(errorCode: Int) {
                     Toast.makeText(service, "Screenshot gagal (kode $errorCode)", Toast.LENGTH_LONG).show()
