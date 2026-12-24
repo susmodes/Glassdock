@@ -1,11 +1,14 @@
 package com.glassdock
 
+import android.app.ActivityOptions
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.Toast
 
 internal class Dock(private val service: GlassAccessibilityService) {
     private val wm = service.getSystemService(WindowManager::class.java)
@@ -75,10 +78,24 @@ internal class Dock(private val service: GlassAccessibilityService) {
     }
 
     private fun launchApp(app: AppEntry) {
-        val intent = service.packageManager.getLaunchIntentForPackage(app.packageName)
-            ?: return
+        val intent = service.packageManager.getLaunchIntentForPackage(app.packageName) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { service.startActivity(intent) }
+
+        // setLaunchBounds is a public Android API. Android honors these bounds only
+        // when the device/launcher supports freeform or another resizable window mode.
+        val metrics = service.resources.displayMetrics
+        val width = (metrics.widthPixels * 0.72f).toInt().coerceAtLeast(320)
+        val height = (metrics.heightPixels * 0.62f).toInt().coerceAtLeast(480)
+        val left = ((metrics.widthPixels - width) / 2).coerceAtLeast(0)
+        val top = ((metrics.heightPixels - height) / 3).coerceAtLeast(0)
+        val bounds = Rect(left, top, left + width, top + height)
+        val options = ActivityOptions.makeBasic().setLaunchBounds(bounds)
+
+        runCatching {
+            service.startActivity(intent, options.toBundle())
+        }.onFailure {
+            Toast.makeText(service, "Tidak dapat membuka aplikasi dalam mode jendela", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun togglePanel() {
