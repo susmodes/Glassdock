@@ -9,6 +9,8 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.webkit.JavascriptInterface
+import android.view.inputmethod.InputConnection
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -33,7 +35,18 @@ internal class FloatingBrowser(
         elevation = 24f
         clipToOutline = true
     }
-    private val web = WebView(service)
+    private val web = object : WebView(service) {
+        override fun onCheckIsTextEditor(): Boolean = false
+        override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): InputConnection? = null
+    }
+    private val keyboard = LinearLayout(service).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(5), dp(5), dp(5), dp(5))
+        setBackgroundColor(0xFF171522.toInt())
+        visibility = View.GONE
+    }
+    private var addressHasFocus = false
+    private var webInputFocused = false
     private val address = EditText(service).apply {
         setSingleLine(true)
         textSize = 13f
@@ -44,6 +57,7 @@ internal class FloatingBrowser(
         imeOptions = EditorInfo.IME_ACTION_GO
         setPadding(dp(10), 0, dp(10), 0)
         background = FloatingRoot.glassBackground(14f)
+        showSoftInputOnFocus = false
     }
     private val content = LinearLayout(service).apply { orientation = LinearLayout.VERTICAL }
     private val lp = WindowManager.LayoutParams(
@@ -99,6 +113,21 @@ internal class FloatingBrowser(
         content.addView(nav)
 
         web.settings.javaScriptEnabled = true
+        web.addJavascriptInterface(object {
+            @JavascriptInterface fun onTextFocus() {
+                service.mainExecutor.execute {
+                    webInputFocused = true
+                    acquireWindowFocus()
+                    showMiniKeyboard(true)
+                }
+            }
+            @JavascriptInterface fun onTextBlur() {
+                service.mainExecutor.execute {
+                    webInputFocused = false
+                    if (!addressHasFocus) showMiniKeyboard(false)
+                }
+            }
+        }, "GlassDockKeyboard")
         web.settings.domStorageEnabled = true
         web.settings.loadsImagesAutomatically = true
         web.settings.allowFileAccess = false
@@ -110,6 +139,7 @@ internal class FloatingBrowser(
             }
             override fun onPageFinished(view: WebView?, url: String?) {
                 address.setText(url ?: "")
+                installKeyboardFocusBridge()
             }
         }
         web.webChromeClient = object : WebChromeClient() {
@@ -132,6 +162,8 @@ internal class FloatingBrowser(
         }
         content.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+        buildMiniKeyboard()
+        root.addView(keyboard, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         address.setOnEditorActionListener { _, actionId, event ->
             if (actionId == EditorInfo.IME_ACTION_GO ||
@@ -156,7 +188,11 @@ internal class FloatingBrowser(
             false
         }
         address.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
-            if (hasFocus) acquireWindowFocus()
+            addressHasFocus = hasFocus
+            if (hasFocus) {
+                acquireWindowFocus()
+                showMiniKeyboard(true)
+            } else if (!webInputFocused) showMiniKeyboard(false)
         }
         root.setOnKeyListener { _, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
@@ -193,9 +229,117 @@ internal class FloatingBrowser(
         imm.hideSoftInputFromWindow(root.windowToken, 0)
         address.clearFocus()
         web.clearFocus()
+        addressHasFocus = false
+        webInputFocused = false
+        showMiniKeyboard(false)
         root.clearFocus()
         lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         runCatching { windowManager.updateViewLayout(root, lp) }
+    }
+
+    private fun buildMiniKeyboard() {
+        val rows = listOf(
+            listOf("q","w","e","r","t","y","u","i","o","p"),
+            listOf("a","s","d","f","g","h","j","k","l"),
+            listOf("⇧","z","x","c","v","b","n","m","⌫"),
+            listOf("?123",",","SPACE",".","↵")
+        )
+        rows.forEach { keys ->
+            val row = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            keys.forEach { key ->
+                val button = TextView(service).apply {
+                    text = if (key == "SPACE") "␣" else key
+                    textSize = 15f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    background = FloatingRoot.glassBackground(8f)
+                    isClickable = true
+                    setPadding(dp(5), dp(8), dp(5), dp(8))
+                    setOnClickListener { typeMiniKey(key) }
+                }
+                row.addView(button, LinearLayout.LayoutParams(0, dp(39), if (key == "SPACE") 2.8f else 1f).apply {
+                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                })
+            }
+            keyboard.addView(row)
+        }
+        keyboard.addView(TextView(service).apply {
+            text = "Sembunyikan keyboard"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFB8C8D9.toInt())
+            setPadding(0, dp(4), 0, dp(3))
+            setOnClickListener { showMiniKeyboard(false) }
+        }, LinearLayout.LayoutParams(-1, dp(25)))
+    }
+
+    private fun showMiniKeyboard(show: Boolean) {
+        keyboard.visibility = if (show) View.VISIBLE else View.GONE
+        if (attached) runCatching { windowManager.updateViewLayout(root, lp) }
+    }
+
+    private fun installKeyboardFocusBridge() {
+        val script = """
+            (function(){
+              if(window.__glassDockKeyboardInstalled) return;
+              window.__glassDockKeyboardInstalled=true;
+              document.addEventListener('focusin',function(e){
+                var t=e.target;
+                if(t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName)))
+                  window.GlassDockKeyboard.onTextFocus();
+              },true);
+              document.addEventListener('focusout',function(e){
+                var t=e.target;
+                if(t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName)))
+                  setTimeout(function(){
+                    var a=document.activeElement;
+                    if(!(a && (a.isContentEditable || /^(INPUT|TEXTAREA)$/.test(a.tagName))))
+                      window.GlassDockKeyboard.onTextBlur();
+                  },80);
+              },true);
+            })();
+        """.trimIndent()
+        web.evaluateJavascript(script, null)
+    }
+
+    private var shifted = false
+
+    private fun typeMiniKey(key: String) {
+        if (addressHasFocus) {
+            when (key) {
+                "⌫" -> { val t=address.text; if (t.isNotEmpty()) t.delete(t.length-1,t.length) }
+                "↵" -> { navigate(address.text?.toString().orEmpty()); address.clearFocus(); web.requestFocus(); showMiniKeyboard(false) }
+                "SPACE" -> address.text?.append(" ")
+                "⇧", "?123" -> shifted = !shifted
+                else -> address.text?.append(if (shifted) key.uppercase() else key)
+            }
+            return
+        }
+        val value = when (key) {
+            "SPACE" -> " "
+            "⇧", "?123" -> { shifted = !shifted; return }
+            "⌫" -> ""
+            "↵" -> "\n"
+            else -> if (shifted) key.uppercase() else key
+        }
+        val quoted = org.json.JSONObject.quote(value)
+        val script = if (key == "⌫") """
+            (function(){var e=document.activeElement;if(!e)return;
+            if(e.isContentEditable){document.execCommand('delete',false,null);return;}
+            if(typeof e.selectionStart==='number'){var s=e.selectionStart,t=e.selectionEnd;
+            if(s===t&&s>0)s--;e.setRangeText('',s,t,'end');e.dispatchEvent(new Event('input',{bubbles:true}));}})();
+        """.trimIndent() else if (key == "↵") """
+            (function(){var e=document.activeElement;if(!e)return;
+            e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+            if(e.form)e.form.requestSubmit();else if(e.isContentEditable)document.execCommand('insertLineBreak');
+            e.dispatchEvent(new KeyboardEvent('keyup',{key:'Enter',bubbles:true}));})();
+        """.trimIndent() else """
+            (function(v){var e=document.activeElement;if(!e)return;
+            if(e.isContentEditable){document.execCommand('insertText',false,v);return;}
+            if(typeof e.setRangeText==='function'){var s=e.selectionStart,t=e.selectionEnd;
+            e.setRangeText(v,s,t,'end');e.dispatchEvent(new Event('input',{bubbles:true}));}})($quoted);
+        """.trimIndent()
+        web.evaluateJavascript(script, null)
     }
 
     private fun navigate(raw: String) {
