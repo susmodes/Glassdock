@@ -11,7 +11,7 @@ import android.widget.Toast
 
 internal data class AppEntry(val label: String, val packageName: String, val icon: Drawable?)
 
-internal class GlassPanel(
+internal class LauncherPanel(
     private val host: GlassAccessibilityService,
     apps: List<AppEntry>,
     onLaunch: (AppEntry) -> Unit,
@@ -69,27 +69,7 @@ internal class GlassPanel(
             .show()
     }
 
-    private fun autoDialog() {
-        val xField = EditText(host).apply { hint = "Koordinat X (piksel)"; inputType = 2 }
-        val yField = EditText(host).apply { hint = "Koordinat Y (piksel)"; inputType = 2 }
-        val countField = EditText(host).apply { hint = "Jumlah ketukan (1–5)"; inputType = 2; setText("1") }
-        val form = LinearLayout(host).apply { orientation = VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(xField); addView(yField); addView(countField) }
-        AlertDialog.Builder(host)
-            .setTitle("Auto • sentuhan manual")
-            .setMessage("Masukkan titik layar. GlassDock hanya mengetuk setelah kamu menekan Jalankan.")
-            .setView(form)
-            .setNegativeButton("Batal", null)
-            .setPositiveButton("Jalankan") { _, _ ->
-                val x = xField.text.toString().toFloatOrNull()
-                val y = yField.text.toString().toFloatOrNull()
-                val count = countField.text.toString().toIntOrNull() ?: 1
-                if (x == null || y == null || count !in 1..5) Toast.makeText(host, "Koordinat/jumlah tidak valid", Toast.LENGTH_SHORT).show()
-                else AlertDialog.Builder(host).setTitle("Konfirmasi sentuhan")
-                    .setMessage("Kirim $count ketukan ke titik ($x, $y)?")
-                    .setNegativeButton("Batal", null)
-                    .setPositiveButton("Konfirmasi") { _, _ -> GlassTools.tap(host, x, y, count) }.show()
-            }.show()
-    }
+    private fun autoDialog() = Controls(host).showTouchControls()
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }
