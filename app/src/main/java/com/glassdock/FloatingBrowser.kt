@@ -112,7 +112,7 @@ internal class FloatingBrowser(
             override fun onShowFileChooser(
                 webView: WebView?,
                 filePathCallback: ValueCallback<Array<Uri>>?,
-                fileChooserParams: FileChooserParams?
+                fileChooserParams: WebChromeClient.FileChooserParams?
             ): Boolean {
                 val callback = filePathCallback ?: return false
                 pendingFileCallback?.onReceiveValue(null)
