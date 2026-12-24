@@ -50,7 +50,9 @@ internal class FloatingBrowser(
         (service.resources.displayMetrics.widthPixels * 0.92f).toInt(),
         (service.resources.displayMetrics.heightPixels * 0.68f).toInt(),
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.START
@@ -136,6 +138,21 @@ internal class FloatingBrowser(
                 true
             } else false
         }
+        // Keep the browser focusable for the address bar/keyboard, but allow taps
+        // outside its bounds to reach the app underneath.
+        root.isFocusableInTouchMode = true
+        root.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                if (web.canGoBack()) web.goBack() else close()
+                true
+            } else false
+        }
+        web.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                if (web.canGoBack()) web.goBack() else close()
+                true
+            } else false
+        }
         attachDrag(header)
     }
 
@@ -143,6 +160,7 @@ internal class FloatingBrowser(
         if (attached) return
         windowManager.addView(root, lp)
         attached = true
+        root.requestFocus()
         navigate(initialUrl)
     }
 
