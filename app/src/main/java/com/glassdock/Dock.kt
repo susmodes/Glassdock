@@ -77,7 +77,7 @@ internal class Dock(private val service: GlassAccessibilityService) {
 
     private fun togglePanel() {
         if (panel != null) { removePanel(); return }
-        val v = GlassPanel(
+        val v = LauncherPanel(
             service, installedApps(),
             onLaunch = { launchApp(it) },
             onHome = {
