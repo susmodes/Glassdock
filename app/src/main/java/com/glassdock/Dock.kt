@@ -4,6 +4,7 @@ import android.app.ActivityOptions
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.net.Uri
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -14,18 +15,12 @@ internal class Dock(private val service: GlassAccessibilityService) {
     private val wm = service.getSystemService(WindowManager::class.java)
     private var bubble: View? = null
     private var panel: View? = null
-    private var browser: FloatingBrowser? = null
 
     private fun params(w: Int, h: Int) = WindowManager.LayoutParams(
-        w, h,
-        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT
-    ).apply {
-        gravity = Gravity.TOP or Gravity.START
-        x = 18
-        y = 220
-    }
+    ).apply { gravity = Gravity.TOP or Gravity.START; x = 18; y = 220 }
 
     fun show() {
         if (bubble != null) return
@@ -36,106 +31,74 @@ internal class Dock(private val service: GlassAccessibilityService) {
         bubble = v
     }
 
-    private fun hideBubble() {
-        bubble?.let { runCatching { wm.removeView(it) } }
-        bubble = null
-    }
+    private fun hideBubble() { bubble?.let { runCatching { wm.removeView(it) } }; bubble = null }
 
     private fun attachDrag(v: View, lp: WindowManager.LayoutParams) {
-        var sx = 0
-        var sy = 0
-        var dx = 0f
-        var dy = 0f
+        var sx = 0; var sy = 0; var dx = 0f; var dy = 0f
         v.setOnTouchListener { _, e ->
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    sx = lp.x; sy = lp.y; dx = e.rawX; dy = e.rawY
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    lp.x = sx + (e.rawX - dx).toInt()
-                    lp.y = sy + (e.rawY - dy).toInt()
-                    wm.updateViewLayout(v, lp)
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (kotlin.math.abs(e.rawX - dx) < 8 && kotlin.math.abs(e.rawY - dy) < 8) togglePanel()
-                    true
-                }
+                MotionEvent.ACTION_DOWN -> { sx = lp.x; sy = lp.y; dx = e.rawX; dy = e.rawY; true }
+                MotionEvent.ACTION_MOVE -> { lp.x = sx + (e.rawX - dx).toInt(); lp.y = sy + (e.rawY - dy).toInt(); wm.updateViewLayout(v, lp); true }
+                MotionEvent.ACTION_UP -> { if (kotlin.math.abs(e.rawX-dx)<8 && kotlin.math.abs(e.rawY-dy)<8) togglePanel(); true }
                 else -> false
             }
         }
     }
 
     private fun installedApps(): List<AppEntry> {
-        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return service.packageManager.queryIntentActivities(launcherIntent, 0)
-            .mapNotNull { info ->
-                val packageName = info.activityInfo?.packageName ?: return@mapNotNull null
-                val label = info.loadLabel(service.packageManager)?.toString()?.takeIf { it.isNotBlank() } ?: packageName
-                AppEntry(label, packageName, info.loadIcon(service.packageManager))
-            }
-            .distinctBy { it.packageName }
-            .sortedBy { it.label.lowercase() }
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return service.packageManager.queryIntentActivities(intent, 0).mapNotNull { info ->
+            val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+            val label = info.loadLabel(service.packageManager)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+            AppEntry(label, pkg, info.loadIcon(service.packageManager))
+        }.distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
     }
 
     private fun launchApp(app: AppEntry) {
         val intent = service.packageManager.getLaunchIntentForPackage(app.packageName) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val metrics = service.resources.displayMetrics
-        val width = (metrics.widthPixels * 0.72f).toInt().coerceAtLeast(320)
-        val height = (metrics.heightPixels * 0.62f).toInt().coerceAtLeast(480)
-        val bounds = Rect(0, 0, width, height)
-        val options = ActivityOptions.makeBasic().setLaunchBounds(bounds)
-        runCatching { service.startActivity(intent, options.toBundle()) }
-            .onFailure { Toast.makeText(service, "Mode jendela aplikasi tidak didukung atau gagal dibuka", Toast.LENGTH_LONG).show() }
+        val bounds = Rect(0, 0, (metrics.widthPixels*.72f).toInt().coerceAtLeast(320), (metrics.heightPixels*.62f).toInt().coerceAtLeast(480))
+        runCatching { service.startActivity(intent, ActivityOptions.makeBasic().setLaunchBounds(bounds).toBundle()) }
+            .onFailure { Toast.makeText(service, "Mode jendela tidak didukung atau gagal dibuka", Toast.LENGTH_LONG).show() }
     }
 
-    private fun openBrowser() {
+    private fun openBrowser(url: String? = null) {
         removePanel()
-        browser?.let { return }
         hideBubble()
         val intent = Intent(service, BrowserActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            if (url != null) putExtra(BrowserActivity.EXTRA_URL, url)
         }
-        runCatching { service.startActivity(intent) }
-            .onFailure {
-                show()
-                Toast.makeText(service, "Browser gagal dibuka", Toast.LENGTH_LONG).show()
-            }
+        runCatching { service.startActivity(intent) }.onFailure {
+            show(); Toast.makeText(service, "Browser gagal dibuka", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun togglePanel() {
         if (panel != null) { removePanel(); return }
         val v = GlassPanel(
-            service,
-            apps = installedApps(),
+            service, installedApps(),
             onLaunch = { launchApp(it) },
             onHome = {
-                service.packageManager.getLaunchIntentForPackage(service.packageName)
-                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { runCatching { service.startActivity(it) } }
+                service.packageManager.getLaunchIntentForPackage(service.packageName)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { runCatching { service.startActivity(it) } }
             },
             onBrowser = { openBrowser() },
+            onAsk = { openBrowser("https://www.google.com/search?q=" + Uri.encode(it)) },
+            onTranslate = { openBrowser("https://translate.google.com/") },
+            onScreenshot = { GlassTools.captureScreen(service) },
+            onRecord = {
+                removePanel()
+                val intent = Intent(service, RecorderActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { service.startActivity(intent) }.onFailure { Toast.makeText(service, "Perekam gagal dibuka", Toast.LENGTH_LONG).show() }
+            },
             onHide = { removePanel() }
         )
-        val lp = params(-2, -2).apply { x = 18; y = 300 }
-        wm.addView(v, lp)
+        wm.addView(v, params(-2, -2).apply { x = 18; y = 300 })
         panel = v
     }
 
-    private fun removePanel() {
-        panel?.let { runCatching { wm.removeView(it) } }
-        panel = null
-    }
-
-    fun restoreDock() {
-        show()
-    }
-
-    fun hide() {
-        removePanel()
-        browser?.let { runCatching { it.closeFromService() } }
-        browser = null
-        hideBubble()
-    }
+    private fun removePanel() { panel?.let { runCatching { wm.removeView(it) } }; panel = null }
+    fun restoreDock() = show()
+    fun hide() { removePanel(); hideBubble() }
 }
