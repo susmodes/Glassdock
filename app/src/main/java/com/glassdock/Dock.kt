@@ -15,6 +15,7 @@ internal class Dock(private val service: GlassAccessibilityService) {
     private val wm = service.getSystemService(WindowManager::class.java)
     private var bubble: View? = null
     private var panel: View? = null
+    private var floatingBrowser: FloatingBrowser? = null
 
     private fun params(w: Int, h: Int) = WindowManager.LayoutParams(
         w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -66,12 +67,17 @@ internal class Dock(private val service: GlassAccessibilityService) {
     private fun openBrowser(url: String? = null) {
         removePanel()
         hideBubble()
-        val intent = Intent(service, BrowserActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-            if (url != null) putExtra(BrowserActivity.EXTRA_URL, url)
-        }
-        runCatching { service.startActivity(intent) }.onFailure {
-            show(); Toast.makeText(service, "Browser gagal dibuka", Toast.LENGTH_LONG).show()
+        floatingBrowser?.closeFromService()
+        floatingBrowser = FloatingBrowser(service, wm) {
+            floatingBrowser = null
+            show()
+        }.also { browser ->
+            runCatching { browser.show(url ?: "https://www.google.com") }
+                .onFailure {
+                    floatingBrowser = null
+                    show()
+                    Toast.makeText(service, "Browser floating gagal dibuka", Toast.LENGTH_LONG).show()
+                }
         }
     }
 
@@ -100,5 +106,5 @@ internal class Dock(private val service: GlassAccessibilityService) {
 
     private fun removePanel() { panel?.let { runCatching { wm.removeView(it) } }; panel = null }
     fun restoreDock() = show()
-    fun hide() { removePanel(); hideBubble() }
+    fun hide() { floatingBrowser?.closeFromService(); floatingBrowser = null; removePanel(); hideBubble() }
 }
