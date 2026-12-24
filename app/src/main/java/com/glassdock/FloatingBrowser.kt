@@ -32,7 +32,7 @@ internal class FloatingBrowser(
     }
     private val web = WebView(service)
     private val address = EditText(service).apply {
-        singleLine = true
+        setSingleLine(true)
         textSize = 13f
         setTextColor(Color.WHITE)
         setHintTextColor(0xFFB8C8D9.toInt())
