@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">GlassDock</string>
+    <string name="accessibility_description">Menampilkan dock dan panel mengambang GlassDock yang dikendalikan pengguna.</string>
+</resources>
