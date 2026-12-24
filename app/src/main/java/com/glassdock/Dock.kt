@@ -14,6 +14,7 @@ internal class Dock(private val service: GlassAccessibilityService) {
     private val wm = service.getSystemService(WindowManager::class.java)
     private var bubble: View? = null
     private var panel: View? = null
+    private var browser: FloatingBrowser? = null
 
     private fun params(w: Int, h: Int) = WindowManager.LayoutParams(
         w, h,
@@ -43,10 +44,7 @@ internal class Dock(private val service: GlassAccessibilityService) {
         v.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    sx = lp.x
-                    sy = lp.y
-                    dx = e.rawX
-                    dy = e.rawY
+                    sx = lp.x; sy = lp.y; dx = e.rawX; dy = e.rawY
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -69,8 +67,7 @@ internal class Dock(private val service: GlassAccessibilityService) {
         return service.packageManager.queryIntentActivities(launcherIntent, 0)
             .mapNotNull { info ->
                 val packageName = info.activityInfo?.packageName ?: return@mapNotNull null
-                val label = info.loadLabel(service.packageManager)?.toString()?.takeIf { it.isNotBlank() }
-                    ?: packageName
+                val label = info.loadLabel(service.packageManager)?.toString()?.takeIf { it.isNotBlank() } ?: packageName
                 AppEntry(label, packageName, info.loadIcon(service.packageManager))
             }
             .distinctBy { it.packageName }
@@ -80,44 +77,35 @@ internal class Dock(private val service: GlassAccessibilityService) {
     private fun launchApp(app: AppEntry) {
         val intent = service.packageManager.getLaunchIntentForPackage(app.packageName) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-        // setLaunchBounds is a public Android API. Android honors these bounds only
-        // when the device/launcher supports freeform or another resizable window mode.
         val metrics = service.resources.displayMetrics
         val width = (metrics.widthPixels * 0.72f).toInt().coerceAtLeast(320)
         val height = (metrics.heightPixels * 0.62f).toInt().coerceAtLeast(480)
-        val left = ((metrics.widthPixels - width) / 2).coerceAtLeast(0)
-        val top = ((metrics.heightPixels - height) / 3).coerceAtLeast(0)
-        val bounds = Rect(left, top, left + width, top + height)
+        val bounds = Rect(0, 0, width, height)
         val options = ActivityOptions.makeBasic().setLaunchBounds(bounds)
+        runCatching { service.startActivity(intent, options.toBundle()) }
+            .onFailure { Toast.makeText(service, "Mode jendela aplikasi tidak didukung atau gagal dibuka", Toast.LENGTH_LONG).show() }
+    }
 
-        runCatching {
-            service.startActivity(intent, options.toBundle())
-        }.onFailure {
-            Toast.makeText(service, "Tidak dapat membuka aplikasi dalam mode jendela", Toast.LENGTH_LONG).show()
-        }
+    private fun openBrowser() {
+        removePanel()
+        browser?.let { return }
+        browser = FloatingBrowser(service, wm) { browser = null }.also { it.show() }
     }
 
     private fun togglePanel() {
-        if (panel != null) {
-            removePanel()
-            return
-        }
-        val apps = installedApps()
+        if (panel != null) { removePanel(); return }
         val v = GlassPanel(
             service,
-            apps = apps,
-            onLaunch = { app -> launchApp(app) },
+            apps = installedApps(),
+            onLaunch = { launchApp(it) },
             onHome = {
                 service.packageManager.getLaunchIntentForPackage(service.packageName)
-                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    ?.let { runCatching { service.startActivity(it) } }
+                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { runCatching { service.startActivity(it) } }
             },
+            onBrowser = { openBrowser() },
             onHide = { removePanel() }
         )
-        val lp = params(-2, -2)
-        lp.x = 18
-        lp.y = 300
+        val lp = params(-2, -2).apply { x = 18; y = 300 }
         wm.addView(v, lp)
         panel = v
     }
@@ -129,6 +117,8 @@ internal class Dock(private val service: GlassAccessibilityService) {
 
     fun hide() {
         removePanel()
+        browser?.let { runCatching { it.closeFromService() } }
+        browser = null
         bubble?.let { runCatching { wm.removeView(it) } }
         bubble = null
     }
