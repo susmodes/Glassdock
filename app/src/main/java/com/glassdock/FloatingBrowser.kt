@@ -192,6 +192,8 @@ internal class FloatingBrowser(
         setOnClickListener { action() }
     }
 
+    fun closeFromService() = close()
+
     private fun close() {
         if (attached) runCatching { windowManager.removeView(root) }
         attached = false
