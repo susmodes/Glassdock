@@ -42,6 +42,9 @@ class ScreenRecordService : Service() {
             if (data == null || code != ActivityResult.RESULT_OK) { stopSelf(); return }
             val manager = getSystemService(MediaProjectionManager::class.java)
             projection = manager.getMediaProjection(code, data)
+            projection?.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() { stopRecording() }
+            }, null)
             val metrics = resources.displayMetrics
             val width = metrics.widthPixels
             val height = metrics.heightPixels
@@ -60,9 +63,6 @@ class ScreenRecordService : Service() {
             mr.prepare()
             display = projection!!.createVirtualDisplay("GlassDockRecorder", width, height, density, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, mr.surface, null, null)
             mr.start()
-            projection?.registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() { stopRecording() }
-            }, null)
             Toast.makeText(this, "Perekaman dimulai. Gunakan notifikasi untuk berhenti.", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Perekaman gagal: ${e.message}", Toast.LENGTH_LONG).show()
@@ -75,7 +75,9 @@ class ScreenRecordService : Service() {
         runCatching { recorder?.reset(); recorder?.release() }
         recorder = null
         display?.release(); display = null
-        projection?.stop(); projection = null
+        val activeProjection = projection
+        projection = null
+        runCatching { activeProjection?.stop() }
         val file = output
         if (file != null && file.exists() && file.length() > 0) {
             Toast.makeText(this, "Video tersimpan: ${file.absolutePath}", Toast.LENGTH_LONG).show()
