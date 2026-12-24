@@ -36,6 +36,11 @@ internal class Dock(private val service: GlassAccessibilityService) {
         bubble = v
     }
 
+    private fun hideBubble() {
+        bubble?.let { runCatching { wm.removeView(it) } }
+        bubble = null
+    }
+
     private fun attachDrag(v: View, lp: WindowManager.LayoutParams) {
         var sx = 0
         var sy = 0
@@ -89,7 +94,15 @@ internal class Dock(private val service: GlassAccessibilityService) {
     private fun openBrowser() {
         removePanel()
         browser?.let { return }
-        browser = FloatingBrowser(service, wm) { browser = null }.also { it.show() }
+        hideBubble()
+        val intent = Intent(service, BrowserActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        }
+        runCatching { service.startActivity(intent) }
+            .onFailure {
+                show()
+                Toast.makeText(service, "Browser gagal dibuka", Toast.LENGTH_LONG).show()
+            }
     }
 
     private fun togglePanel() {
@@ -115,11 +128,14 @@ internal class Dock(private val service: GlassAccessibilityService) {
         panel = null
     }
 
+    fun restoreDock() {
+        show()
+    }
+
     fun hide() {
         removePanel()
         browser?.let { runCatching { it.closeFromService() } }
         browser = null
-        bubble?.let { runCatching { wm.removeView(it) } }
-        bubble = null
+        hideBubble()
     }
 }
