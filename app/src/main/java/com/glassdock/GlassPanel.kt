@@ -17,6 +17,7 @@ internal class GlassPanel(
     apps: List<AppEntry>,
     onLaunch: (AppEntry) -> Unit,
     onHome: () -> Unit,
+    onBrowser: () -> Unit,
     onHide: () -> Unit
 ) : LinearLayout(context) {
     init {
@@ -27,7 +28,8 @@ internal class GlassPanel(
         setPadding(dp(10), dp(8), dp(10), dp(10))
 
         addView(FloatingRoot.label(context, "GLASS PANEL", 16f))
-        addView(FloatingRoot.label(context, "Pilih aplikasi untuk dibuka", 12f))
+        addView(FloatingRoot.label(context, "Pilih aplikasi atau buka situs", 12f))
+        addView(FloatingRoot.button(context, "Buka Browser Mini") { onBrowser() })
         addView(FloatingRoot.button(context, "Buka GlassDock") { onHome() })
 
         val list = LinearLayout(context).apply { orientation = VERTICAL }
@@ -57,7 +59,7 @@ internal class GlassPanel(
             isFillViewport = false
             addView(list)
         }
-        addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(300)))
+        addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(260)))
         addView(FloatingRoot.button(context, "Sembunyikan panel") { onHide() })
         addView(FloatingRoot.label(context, "Ketuk gelembung ◈ untuk menampilkan panel lagi", 11f))
     }
