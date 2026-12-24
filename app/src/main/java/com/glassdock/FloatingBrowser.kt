@@ -18,6 +18,9 @@ import android.view.KeyEvent
 import android.text.InputType
 import android.widget.Toast
 import android.graphics.Color
+import android.app.AlertDialog
+import android.net.Uri
+import android.webkit.ValueCallback
 
 internal class FloatingBrowser(
     private val service: GlassAccessibilityService,
@@ -88,6 +91,7 @@ internal class FloatingBrowser(
         nav.addView(control("›") { if (web.canGoForward()) web.goForward() })
         nav.addView(address, LinearLayout.LayoutParams(0, dp(42), 1f))
         nav.addView(control("↻") { web.reload() })
+        nav.addView(control("JS") { showJavaScriptDialog() })
         content.addView(nav)
 
         web.settings.javaScriptEnabled = true
@@ -104,7 +108,24 @@ internal class FloatingBrowser(
                 address.setText(url ?: "")
             }
         }
-        web.webChromeClient = WebChromeClient()
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                val callback = filePathCallback ?: return false
+                pendingFileCallback?.onReceiveValue(null)
+                pendingFileCallback = callback
+                val pickerIntent = runCatching { fileChooserParams?.createIntent() }.getOrNull()
+                if (pickerIntent == null || !MainActivity.launchFilePicker(service, pickerIntent)) {
+                    pendingFileCallback = null
+                    callback.onReceiveValue(null)
+                    return false
+                }
+                return true
+            }
+        }
         content.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -139,6 +160,35 @@ internal class FloatingBrowser(
             return
         }
         web.loadUrl(url)
+    }
+
+    private fun showJavaScriptDialog() {
+        val editor = EditText(service).apply {
+            hint = "JavaScript untuk halaman ini"
+            minLines = 3
+            setSingleLine(false)
+            setTextColor(Color.WHITE)
+            background = FloatingRoot.glassBackground(12f)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        AlertDialog.Builder(service)
+            .setTitle("Jalankan JavaScript")
+            .setMessage("Kode dijalankan hanya pada halaman yang sedang terbuka.")
+            .setView(editor)
+            .setNegativeButton("Batal", null)
+            .setPositiveButton("Jalankan") { _, _ ->
+                val source = editor.text?.toString().orEmpty()
+                if (source.isNotBlank()) {
+                    web.evaluateJavascript(source) { result ->
+                        AlertDialog.Builder(service)
+                            .setTitle("Hasil JavaScript")
+                            .setMessage(result ?: "null")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                }
+            }
+            .show()
     }
 
     private fun toggleExpanded() {
@@ -199,6 +249,19 @@ internal class FloatingBrowser(
         attached = false
         web.destroy()
         onClose()
+    }
+
+    companion object {
+        @Volatile private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+
+        fun completeFileChooser(resultCode: Int, data: android.content.Intent?) {
+            val callback = pendingFileCallback ?: return
+            pendingFileCallback = null
+            val result = if (resultCode == android.app.Activity.RESULT_OK && data != null) {
+                WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+            } else null
+            callback.onReceiveValue(result)
+        }
     }
 
     private fun dp(value: Int) = (value * service.resources.displayMetrics.density).toInt()
