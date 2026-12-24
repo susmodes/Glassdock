@@ -43,7 +43,7 @@ internal class FloatingBrowser(
         orientation = LinearLayout.VERTICAL
         setPadding(dp(5), dp(5), dp(5), dp(5))
         setBackgroundColor(0xFF171522.toInt())
-        visibility = View.GONE
+        visibility = View.VISIBLE
     }
     private var addressHasFocus = false
     private var webInputFocused = false
@@ -124,7 +124,6 @@ internal class FloatingBrowser(
             @JavascriptInterface fun onTextBlur() {
                 service.mainExecutor.execute {
                     webInputFocused = false
-                    if (!addressHasFocus) showMiniKeyboard(false)
                 }
             }
         }, "GlassDockKeyboard")
@@ -211,6 +210,7 @@ internal class FloatingBrowser(
 
     fun show(initialUrl: String = "https://www.google.com") {
         if (attached) return
+        keyboard.visibility = View.VISIBLE
         windowManager.addView(root, lp)
         attached = true
         navigate(initialUrl)
@@ -231,7 +231,6 @@ internal class FloatingBrowser(
         web.clearFocus()
         addressHasFocus = false
         webInputFocused = false
-        showMiniKeyboard(false)
         root.clearFocus()
         lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         runCatching { windowManager.updateViewLayout(root, lp) }
@@ -263,18 +262,11 @@ internal class FloatingBrowser(
             }
             keyboard.addView(row)
         }
-        keyboard.addView(TextView(service).apply {
-            text = "Sembunyikan keyboard"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(0xFFB8C8D9.toInt())
-            setPadding(0, dp(4), 0, dp(3))
-            setOnClickListener { showMiniKeyboard(false) }
-        }, LinearLayout.LayoutParams(-1, dp(25)))
     }
 
-    private fun showMiniKeyboard(show: Boolean) {
-        keyboard.visibility = if (show) View.VISIBLE else View.GONE
+    // Keyboard stays visible for the entire lifetime of the Mini Browser.
+    private fun showMiniKeyboard(show: Boolean = true) {
+        keyboard.visibility = View.VISIBLE
         if (attached) runCatching { windowManager.updateViewLayout(root, lp) }
     }
 
@@ -308,7 +300,7 @@ internal class FloatingBrowser(
         if (addressHasFocus) {
             when (key) {
                 "⌫" -> { val t=address.text; if (t.isNotEmpty()) t.delete(t.length-1,t.length) }
-                "↵" -> { navigate(address.text?.toString().orEmpty()); address.clearFocus(); web.requestFocus(); showMiniKeyboard(false) }
+                "↵" -> { navigate(address.text?.toString().orEmpty()); address.clearFocus(); web.requestFocus(); showMiniKeyboard(true) }
                 "SPACE" -> address.text?.append(" ")
                 "⇧", "?123" -> shifted = !shifted
                 else -> address.text?.append(if (shifted) key.uppercase() else key)
