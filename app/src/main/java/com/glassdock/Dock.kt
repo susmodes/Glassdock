@@ -68,6 +68,7 @@ internal class Dock(private val service: GlassAccessibilityService) {
         removePanel()
         hideBubble()
         floatingBrowser?.closeFromService()
+        hideBubble()
         floatingBrowser = FloatingBrowser(service, wm) {
             floatingBrowser = null
             show()
