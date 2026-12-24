@@ -24,7 +24,7 @@ internal object GlassTools {
         service.takeScreenshot(
             Display.DEFAULT_DISPLAY,
             executor,
-            object : AccessibilityService.TakeScreenshotCallback() {
+            object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                     val buffer = result.hardwareBuffer
                     val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
